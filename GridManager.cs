@@ -1,0 +1,46 @@
+
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Tilemaps;
+
+public class GridManager : MonoBehaviour
+{
+    [Header("Configuracion del tablero")]
+    [SerializeField] private Grid gameGrid;
+    [SerializeField] private Tilemap buildableTiles;
+
+    private HashSet<Vector3Int> occupiedCells = new HashSet<Vector3Int>();
+
+    public bool TryGetBuildableCell(
+        Vector3 worldPosition,
+        out Vector3Int cell)
+    {
+        cell = gameGrid.WorldToCell(worldPosition);
+
+        if (!buildableTiles.HasTile(cell))
+            return false;
+
+        if (occupiedCells.Contains(cell))
+            return false;
+
+        return true;
+    }
+
+    public bool TryOccupyCell(Vector3Int cell)
+    {
+        if (!buildableTiles.HasTile(cell))
+            return false;
+
+        return occupiedCells.Add(cell);
+    }
+
+    public void ReleaseCell(Vector3Int cell)
+    {
+        occupiedCells.Remove(cell);
+    }
+
+    public Vector3 GetCellCenter(Vector3Int cell)
+    {
+        return gameGrid.GetCellCenterWorld(cell);
+    }
+}
