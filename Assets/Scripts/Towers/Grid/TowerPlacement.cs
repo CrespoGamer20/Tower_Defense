@@ -1,14 +1,11 @@
-
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 
 public class TowerPlacement : MonoBehaviour
 {
-    [Header("Referencias")]
     [SerializeField] private GridManager gridManager;
     [SerializeField] private Camera mainCamera;
-
-    [Header("Torre para colocar")]
     [SerializeField] private GameObject towerPrefab;
 
     private void Awake()
@@ -19,36 +16,34 @@ public class TowerPlacement : MonoBehaviour
 
     private void Update()
     {
-        if (!Input.GetMouseButtonDown(0))
+        Mouse mouse = Mouse.current;
+        if (mouse == null || !mouse.leftButton.wasPressedThisFrame || mainCamera == null)
             return;
 
-        if (EventSystem.current != null &&
-            EventSystem.current.IsPointerOverGameObject())
+        if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
             return;
 
-        PlaceTower();
+        Vector3 screen = mouse.position.ReadValue();
+        screen.z = -mainCamera.transform.position.z;
+        TryPlace(mainCamera.ScreenToWorldPoint(screen));
     }
 
-    private void PlaceTower()
+    public bool TryPlace(Vector3 position)
     {
-        if (towerPrefab == null || gridManager == null)
-            return;
+        if (towerPrefab == null || gridManager == null ||
+            !gridManager.TryGetBuildableCell(position, out Vector3Int cell) ||
+            !gridManager.TryOccupyCell(cell))
+            return false;
 
-        Vector3 mousePosition =
-            mainCamera.ScreenToWorldPoint(Input.mousePosition);
-
-        Vector3Int cell;
-
-        if (!gridManager.TryGetBuildableCell(
-            mousePosition, out cell))
-            return;
-
-        if (!gridManager.TryOccupyCell(cell))
-            return;
-
-        Vector3 position =
-            gridManager.GetCellCenter(cell);
-
-        Instantiate(towerPrefab, position, Quaternion.identity);
+        GameObject tower = Instantiate(towerPrefab, gridManager.GetCellCenter(cell), Quaternion.identity);
+        if (tower.TryGetComponent(out HealthController health))
+        {
+            health.Died += () =>
+            {
+                gridManager.ReleaseCell(cell);
+                Destroy(tower);
+            };
+        }
+        return true;
     }
 }

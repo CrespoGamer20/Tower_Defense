@@ -12,13 +12,23 @@ public class GridManager : MonoBehaviour
     private HashSet<Vector3Int> occupiedCells =
         new HashSet<Vector3Int>();
 
+    public void Configure(Grid grid, Tilemap tiles)
+    {
+        gameGrid = grid;
+        buildableTiles = tiles;
+    }
+
     public bool TryGetBuildableCell(
         Vector3 worldPosition,
         out Vector3Int cell)
     {
+        cell = default;
+        if (gameGrid == null || buildableTiles == null)
+            return false;
+
         cell = gameGrid.WorldToCell(worldPosition);
 
-        if (!buildableTiles.HasTile(cell))
+        if (buildableTiles == null || !buildableTiles.HasTile(cell))
             return false;
 
         if (occupiedCells.Contains(cell))
@@ -29,7 +39,7 @@ public class GridManager : MonoBehaviour
 
     public bool TryOccupyCell(Vector3Int cell)
     {
-        if (!buildableTiles.HasTile(cell))
+        if (buildableTiles == null || !buildableTiles.HasTile(cell))
             return false;
 
         return occupiedCells.Add(cell);
