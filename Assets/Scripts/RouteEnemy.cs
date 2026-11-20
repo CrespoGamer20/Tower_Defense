@@ -11,8 +11,11 @@ public sealed class RouteEnemy : MonoBehaviour
     private Vector3 routePosition;
     private float speed;
     private BatController bat;
+    private Sprite[] frames;
+    private SpriteRenderer artwork;
+    private float animationTime;
 
-    public void Initialize(Vector3[] points, int health, float movementSpeed, BatController attacker)
+    public void Initialize(Vector3[] points, int health, float movementSpeed, BatController attacker, Sprite[] slimeFrames)
     {
         route = points;
         routePosition = points[0];
@@ -20,6 +23,12 @@ public sealed class RouteEnemy : MonoBehaviour
         nextPoint = 1;
         speed = movementSpeed;
         bat = attacker;
+        if (bat == null)
+        {
+            frames = slimeFrames;
+            artwork = GetComponent<SpriteRenderer>();
+            artwork.sprite = frames[0];
+        }
         Health = gameObject.AddComponent<HealthController>();
         Health.ResetHealth(health);
     }
@@ -45,6 +54,12 @@ public sealed class RouteEnemy : MonoBehaviour
             bat.FlyTowards(destination, speed);
         else
             transform.position = Vector3.MoveTowards(previous, destination, speed * Time.deltaTime);
+
+        if (artwork != null)
+        {
+            animationTime += Time.deltaTime;
+            artwork.sprite = frames[(int)(animationTime * 8) % frames.Length];
+        }
 
         routePosition = transform.position;
         Progress += Vector3.Distance(previous, routePosition);

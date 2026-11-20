@@ -50,6 +50,21 @@ public class GridManager : MonoBehaviour
         occupiedCells.Remove(cell);
     }
 
+    public IEnumerable<Vector3Int> GetBuildableCells()
+    {
+        if (buildableTiles == null)
+            yield break;
+
+        foreach (Vector3Int cell in buildableTiles.cellBounds.allPositionsWithin)
+            if (buildableTiles.HasTile(cell))
+                yield return cell;
+    }
+
+    public Vector3Int WorldToCell(Vector3 worldPosition)
+    {
+        return gameGrid.WorldToCell(worldPosition);
+    }
+
     public Vector3 GetCellCenter(Vector3Int cell)
     {
         return gameGrid.GetCellCenterWorld(cell);

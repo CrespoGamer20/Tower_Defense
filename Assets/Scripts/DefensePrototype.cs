@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Tilemaps;
+using UnityEngine.SceneManagement;
 
 public sealed class DefensePrototype : MonoBehaviour
 {
@@ -18,19 +18,19 @@ public sealed class DefensePrototype : MonoBehaviour
     private enum Phase { Preparation, Wave, Defeat, Victory }
     private enum TowerRole { Rango, Ritmo }
 
-    [Serializable]
-    private struct StartingTower
-    {
-        public Vector3Int cell;
-        public TowerRole role;
-    }
-
     [SerializeField] private BatController batPrefab;
+    [SerializeField] private GridManager board;
+    [SerializeField] private Sprite fairy;
+    [SerializeField] private Sprite[] slimeFrames;
+    [SerializeField] private string nextScene;
+    [SerializeField] private int startingGold = 105;
     [SerializeField] private Vector3[] route;
     [SerializeField] private Wave[] waves;
-    [SerializeField] private StartingTower[] startingTowers = Array.Empty<StartingTower>();
 
     private const int TowerCost = 35;
+    private static readonly Color PanelColor = new Color32(31, 40, 32, 255);
+    private static readonly Color CardColor = new Color32(48, 60, 47, 255);
+    private static readonly Color GoldColor = new Color32(237, 202, 113, 255);
     private const int MaximumLevel = 5;
     private const string SavePrefix = "TowerDefense.Prototype.";
     private static readonly string[] Roles = { "Rango", "Ritmo" };
@@ -39,8 +39,6 @@ public sealed class DefensePrototype : MonoBehaviour
     private readonly List<DefenseTower> towers = new();
     private readonly List<RouteEnemy> enemies = new();
     private readonly int[] levels = { 1, 1 };
-    private GridManager board;
-    private Tile buildableTile;
     private Sprite marker;
     private Camera view;
     private Phase phase;
@@ -52,14 +50,16 @@ public sealed class DefensePrototype : MonoBehaviour
     private int selected;
     private float spawnTimer;
     private Vector2Int screenSize;
-    private bool automatic;
+    private GUIStyle centeredLabel;
+    private GUIStyle smallLabel;
 
     private void Start()
     {
         view = Camera.main;
-        if (view == null || route == null || route.Length < 2 || waves == null || waves.Length == 0)
+        if (view == null || board == null || fairy == null || slimeFrames == null || slimeFrames.Length == 0 ||
+            route == null || route.Length < 2 || waves == null || waves.Length == 0)
         {
-            Debug.LogError("DefensePrototype needs a main camera, two route points and at least one wave.", this);
+            Debug.LogError("Faltan referencias del tablero, los personajes o las oleadas.", this);
             enabled = false;
             return;
         }
@@ -69,56 +69,14 @@ public sealed class DefensePrototype : MonoBehaviour
             levels[i] = Mathf.Clamp(PlayerPrefs.GetInt(SavePrefix + "Level." + i, 1), 1, MaximumLevel);
 
         marker = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1);
-        CreateBoard();
-        ResetRun();
-    }
-
-    private void CreateBoard()
-    {
-        GameObject gridObject = new("Cuadricula de prueba", typeof(Grid), typeof(GridManager));
-        gridObject.transform.SetParent(transform);
-        GameObject tileObject = new("Casillas disponibles", typeof(Tilemap));
-        tileObject.transform.SetParent(gridObject.transform, false);
-        Tilemap tiles = tileObject.GetComponent<Tilemap>();
-        board = gridObject.GetComponent<GridManager>();
-        board.Configure(gridObject.GetComponent<Grid>(), tiles);
-        buildableTile = ScriptableObject.CreateInstance<Tile>();
-
-        for (int i = 1; i < route.Length; i++)
+        foreach (Vector3Int cell in board.GetBuildableCells())
         {
-            Vector3 a = route[i - 1];
-            Vector3 b = route[i];
-            GameObject segment = DrawMarker("Ruta de prueba", (a + b) * 0.5f,
-                new Vector2(Vector3.Distance(a, b) + 0.25f, 0.25f), new Color(0.4f, 0.48f, 0.55f), 0);
-            segment.transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(b.y - a.y, b.x - a.x) * Mathf.Rad2Deg);
-        }
-
-        for (int y = -4; y < 4; y++)
-        for (int x = -6; x < 6; x++)
-        {
-            Vector3Int cell = new(x, y, 0);
             Vector3 center = board.GetCellCenter(cell);
-            if (IsOnRoute(center))
-                continue;
-
-            tiles.SetTile(cell, buildableTile);
-            DrawMarker("Casilla", center, new Vector2(0.9f, 0.9f), new Color(0.19f, 0.24f, 0.31f), 0);
+            DrawMarker("Borde de piedra", center, new Vector2(0.62f, 0.62f), new Color32(67, 62, 46, 255), 1);
+            DrawMarker("Base de piedra", center, new Vector2(0.51f, 0.51f), new Color32(175, 164, 130, 255), 2);
         }
-    }
 
-    private bool IsOnRoute(Vector3 position)
-    {
-        for (int i = 1; i < route.Length; i++)
-        {
-            Vector3 start = route[i - 1];
-            Vector3 segment = route[i] - start;
-            float fraction = segment.sqrMagnitude > 0
-                ? Mathf.Clamp01(Vector3.Dot(position - start, segment) / segment.sqrMagnitude)
-                : 0;
-            if ((position - (start + segment * fraction)).sqrMagnitude < 0.36f)
-                return true;
-        }
-        return false;
+        ResetRun();
     }
 
     private GameObject DrawMarker(string label, Vector3 position, Vector2 size, Color color, int order)
@@ -149,11 +107,7 @@ public sealed class DefensePrototype : MonoBehaviour
         phase = Phase.Preparation;
         waveIndex = 0;
         lives = 12;
-        gold = 105;
-        automatic = false;
-
-        foreach (StartingTower tower in startingTowers)
-            TryPlaceTower(board.GetCellCenter(tower.cell), (int)tower.role);
+        gold = startingGold;
     }
 
     private void StartWave()
@@ -166,6 +120,8 @@ public sealed class DefensePrototype : MonoBehaviour
         phase = Phase.Wave;
     }
 
+    private static float SidebarWidth => Mathf.Min(Screen.width * 0.44f, Mathf.Clamp(Screen.width * 0.22f, 146, 224));
+
     private void FitBoardToScreen()
     {
         Vector2Int currentSize = new(Screen.width, Screen.height);
@@ -173,9 +129,10 @@ public sealed class DefensePrototype : MonoBehaviour
             return;
 
         screenSize = currentSize;
-        float playableHeight = Mathf.Max(0.45f, 1f - 132f / Screen.height);
-        view.rect = new Rect(0, 0, 1, playableHeight);
-        view.orthographicSize = Mathf.Max(4.25f, 7f * Screen.height * playableHeight / Screen.width);
+        float boardWidth = Screen.width - SidebarWidth;
+        view.rect = new Rect(0, 0, boardWidth / Screen.width, 1);
+        view.aspect = boardWidth / Screen.height;
+        view.orthographicSize = Mathf.Max(4.15f, 7.75f / view.aspect);
     }
 
     private void Update()
@@ -232,8 +189,6 @@ public sealed class DefensePrototype : MonoBehaviour
         SaveProgress();
         waveIndex++;
         phase = waveIndex >= waves.Length ? Phase.Victory : Phase.Preparation;
-        if (automatic)
-            StartWave();
     }
 
     private void SpawnEnemy(Wave wave)
@@ -243,14 +198,15 @@ public sealed class DefensePrototype : MonoBehaviour
         {
             bat = Instantiate(batPrefab, route[0], Quaternion.identity, transform);
             bat.UseRouteMovement();
+            foreach (SpriteRenderer sprite in bat.GetComponentsInChildren<SpriteRenderer>())
+                sprite.sortingOrder += 4;
             if (bat.TryGetComponent(out Rigidbody2D body))
                 body.simulated = false;
         }
 
-        GameObject item = bat != null ? bat.gameObject :
-            DrawMarker("Enemigo", route[0], new Vector2(0.38f, 0.38f), new Color(0.9f, 0.32f, 0.43f), 2);
+        GameObject item = bat != null ? bat.gameObject : DrawMarker("Slime", route[0], Vector2.one, Color.white, 4);
         RouteEnemy enemy = item.AddComponent<RouteEnemy>();
-        enemy.Initialize(route, wave.health, wave.speed, bat);
+        enemy.Initialize(route, wave.health, wave.speed, bat, slimeFrames);
         enemies.Add(enemy);
     }
 
@@ -296,7 +252,8 @@ public sealed class DefensePrototype : MonoBehaviour
             if (phase != Phase.Preparation)
                 return;
 
-            DefenseTower tower = towers.Find(item => item.Cell == Vector3Int.FloorToInt(world));
+            Vector3Int cell = board.WorldToCell(world);
+            DefenseTower tower = towers.Find(item => item.Cell == cell);
             if (tower != null)
             {
                 gold += TowerCost / 2;
@@ -314,11 +271,18 @@ public sealed class DefensePrototype : MonoBehaviour
             return;
 
         gold -= TowerCost;
-        GameObject item = DrawMarker("Torre " + Roles[role], board.GetCellCenter(cell),
-            new Vector2(0.62f, 0.62f), TowerColors[role], 1);
+        GameObject item = DrawMarker("Hada " + Roles[role], board.GetCellCenter(cell), Vector2.one, Color.white, 3);
+        item.GetComponent<SpriteRenderer>().sprite = fairy;
+        GameObject baseMarker = DrawMarker("Base del hada", item.transform.position + Vector3.down * 0.32f,
+            new Vector2(0.52f, 0.09f), TowerColors[role], 3);
+        baseMarker.transform.SetParent(item.transform, true);
+        SpriteRenderer shot = DrawMarker("Destello", item.transform.position, Vector2.one,
+            TowerColors[role], 6).GetComponent<SpriteRenderer>();
+        shot.transform.SetParent(item.transform, true);
         DefenseTower defender = item.AddComponent<DefenseTower>();
         bool longRange = role == (int)TowerRole.Rango;
-        defender.Initialize(cell, role, 12, longRange ? 3.25f : 1.9f, longRange ? 4 : 2, longRange ? 0.95f : 0.4f);
+        defender.Initialize(cell, role, 12, longRange ? 3.25f : 1.9f, longRange ? 4 : 2,
+            longRange ? 0.95f : 0.4f, shot);
         towers.Add(defender);
         defender.Health.Died += () => RemoveTower(defender);
     }
@@ -340,51 +304,67 @@ public sealed class DefensePrototype : MonoBehaviour
 
     private void OnGUI()
     {
-        if (board == null)
+        if (!enabled || board == null)
             return;
 
-        Rect panel = new(8, 8, Mathf.Min(600, Screen.width - 16), 122);
-        GUILayout.BeginArea(panel, GUI.skin.box);
+        centeredLabel ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
+        smallLabel ??= new GUIStyle(centeredLabel) { fontSize = 11 };
+
+        float sidebarWidth = SidebarWidth;
+        Rect sidebar = new(Screen.width - sidebarWidth, 0, sidebarWidth, Screen.height);
+        Fill(sidebar, PanelColor);
+        Fill(new Rect(sidebar.x, 0, 1, sidebar.height), CardColor);
+
+        GUILayout.BeginArea(new Rect(sidebar.x + 10, 10, sidebar.width - 20, sidebar.height - 20));
         int waveNumber = Mathf.Min(waveIndex + 1, waves.Length);
-        GUILayout.Label($"Oleada {waveNumber}/{waves.Length}   |   Base {lives}/12   |   Oro {gold}   |   Renombre {renown}");
         GUILayout.BeginHorizontal();
-        for (int i = 0; i < Roles.Length; i++)
+        GUILayout.Label($"Base {lives}", centeredLabel);
+        Color previousColor = GUI.contentColor;
+        GUI.contentColor = GoldColor;
+        GUILayout.Label($"Oro {gold}", centeredLabel);
+        GUI.contentColor = previousColor;
+        GUILayout.EndHorizontal();
+        GUILayout.Label($"Oleada {waveNumber}/{waves.Length}", centeredLabel);
+
+        GUILayout.Space(8);
+        GUILayout.Label("Torres", centeredLabel);
+        GUILayout.BeginHorizontal();
+        float cardWidth = (sidebar.width - 26) * 0.5f;
+        float cardHeight = Mathf.Min(cardWidth + 20, 108, Screen.height * 0.30f);
+        for (int role = 0; role < Roles.Length; role++)
         {
-            if (GUILayout.Toggle(selected == i, $"{Roles[i]} Nv. {levels[i]} ({TowerCost} oro)", GUI.skin.button))
-                selected = i;
+            Rect card = GUILayoutUtility.GetRect(cardWidth, cardHeight, GUILayout.Width(cardWidth));
+            DrawTowerCard(card, role);
         }
-        int cost = levels[selected] * 6;
-        GUI.enabled = phase == Phase.Preparation && levels[selected] < MaximumLevel && renown >= cost;
-        if (GUILayout.Button(levels[selected] < MaximumLevel ? $"Mejorar ({cost})" : "Nivel maximo"))
-        {
-            renown -= cost;
-            levels[selected]++;
-            SaveProgress();
-        }
-        GUI.enabled = true;
         GUILayout.EndHorizontal();
 
-        GUILayout.BeginHorizontal();
-        if (phase == Phase.Defeat || phase == Phase.Victory)
+        if (phase == Phase.Preparation || phase == Phase.Wave)
         {
-            GUILayout.Label(phase == Phase.Defeat ? "Base perdida" : "Ruta defendida");
-            if (GUILayout.Button("Volver a intentar"))
-                ResetRun();
+            GUILayout.Space(6);
+            GUILayout.Label("Clic en una piedra", smallLabel);
+            if (Screen.height >= 320)
+            {
+                int cost = levels[selected] * 6;
+                GUI.enabled = phase == Phase.Preparation && levels[selected] < MaximumLevel && renown >= cost;
+                if (GUILayout.Button(levels[selected] < MaximumLevel ? $"Mejorar · {cost}" : "Nivel máximo"))
+                {
+                    renown -= cost;
+                    levels[selected]++;
+                    SaveProgress();
+                }
+                GUI.enabled = true;
+                GUILayout.Label($"Renombre {renown}", smallLabel);
+                if (Screen.height >= 400 && phase == Phase.Preparation)
+                    GUILayout.Label("Clic der. para vender", smallLabel);
+            }
         }
-        else
-        {
-            GUI.enabled = phase == Phase.Preparation;
-            if (GUILayout.Button("Iniciar oleada"))
-                StartWave();
-            GUI.enabled = true;
-            automatic = GUILayout.Toggle(automatic, "Encadenar oleadas");
-        }
-        GUILayout.EndHorizontal();
-        GUILayout.Label("Clic izquierdo: colocar. Clic derecho: vender entre oleadas.");
+
+        GUILayout.FlexibleSpace();
+        DrawWaveAction();
         GUILayout.EndArea();
 
         Event input = Event.current;
-        if (input.type != EventType.MouseDown || panel.Contains(input.mousePosition) || input.button > 1)
+        if (input.type != EventType.MouseDown || sidebar.Contains(input.mousePosition) || input.button > 1)
             return;
 
         Vector3 screen = new(input.mousePosition.x, Screen.height - input.mousePosition.y, -view.transform.position.z);
@@ -392,11 +372,73 @@ public sealed class DefensePrototype : MonoBehaviour
         input.Use();
     }
 
+    private void DrawTowerCard(Rect card, int role)
+    {
+        if (Event.current.type == EventType.Repaint)
+        {
+            Fill(card, selected == role ? TowerColors[role] : CardColor);
+            Rect face = new(card.x + 2, card.y + 2, card.width - 4, card.height - 4);
+            Fill(face, CardColor);
+
+            float size = Mathf.Max(0, Mathf.Min(face.width - 10, face.height - 34));
+            Rect art = new(face.center.x - size * 0.5f, face.y + 3, size, size);
+            Rect pixels = fairy.rect;
+            Rect uv = new(pixels.x / fairy.texture.width, pixels.y / fairy.texture.height,
+                pixels.width / fairy.texture.width, pixels.height / fairy.texture.height);
+            GUI.DrawTextureWithTexCoords(art, fairy.texture, uv);
+
+            GUI.Label(new Rect(face.x, face.yMax - 30, face.width, 16), Roles[role], smallLabel);
+            Color previousColor = GUI.contentColor;
+            GUI.contentColor = gold >= TowerCost ? GoldColor : new Color32(226, 147, 135, 255);
+            GUI.Label(new Rect(face.x, face.yMax - 16, face.width, 15), $"{TowerCost} oro", smallLabel);
+            GUI.contentColor = previousColor;
+        }
+
+        if (GUI.Button(card, GUIContent.none, GUIStyle.none))
+            selected = role;
+    }
+
+    private void DrawWaveAction()
+    {
+        switch (phase)
+        {
+            case Phase.Preparation:
+                if (GUILayout.Button("Iniciar oleada", GUILayout.Height(34)))
+                    StartWave();
+                break;
+            case Phase.Wave:
+                GUILayout.Label("En curso", centeredLabel, GUILayout.Height(34));
+                break;
+            case Phase.Defeat:
+                GUILayout.Label("Base perdida", centeredLabel);
+                if (GUILayout.Button("Reintentar", GUILayout.Height(34)))
+                    ResetRun();
+                break;
+            case Phase.Victory:
+                bool lastLevel = string.IsNullOrEmpty(nextScene);
+                GUILayout.Label(lastLevel ? "Campaña completada" : "Nivel superado", smallLabel);
+                if (GUILayout.Button(lastLevel ? "Repetir nivel" : "Siguiente nivel", GUILayout.Height(34)))
+                {
+                    if (lastLevel)
+                        ResetRun();
+                    else
+                        SceneManager.LoadScene(nextScene);
+                }
+                break;
+        }
+    }
+
+    private static void Fill(Rect area, Color color)
+    {
+        Color previousColor = GUI.color;
+        GUI.color = color;
+        GUI.DrawTexture(area, Texture2D.whiteTexture);
+        GUI.color = previousColor;
+    }
+
     private void OnDestroy()
     {
         if (marker != null)
             Destroy(marker);
-        if (buildableTile != null)
-            Destroy(buildableTile);
     }
 }
