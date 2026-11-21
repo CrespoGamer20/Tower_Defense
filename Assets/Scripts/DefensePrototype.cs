@@ -15,19 +15,30 @@ public sealed class DefensePrototype : MonoBehaviour
         [Min(0)] public int batEvery;
     }
 
+    [Serializable]
+    private sealed class TowerSettings
+    {
+        public Sprite sprite;
+        [Min(1)] public int cost = 35;
+        [Min(1)] public int health = 12;
+        [Min(0.1f)] public float range;
+        [Min(1)] public int damage;
+        [Min(0.05f)] public float interval;
+    }
+
     private enum Phase { Preparation, Wave, Defeat, Victory }
     private enum TowerRole { Rango, Ritmo }
 
     [SerializeField] private BatController batPrefab;
     [SerializeField] private GridManager board;
-    [SerializeField] private Sprite fairy;
-    [SerializeField] private Sprite[] slimeFrames;
+    [SerializeField] private TowerSettings rango = new() { range = 3.6f, damage = 5, interval = 1.05f };
+    [SerializeField] private TowerSettings ritmo = new() { range = 1.55f, damage = 2, interval = 0.32f };
+    [SerializeField] private Sprite slime;
     [SerializeField] private string nextScene;
     [SerializeField] private int startingGold = 105;
     [SerializeField] private Vector3[] route;
     [SerializeField] private Wave[] waves;
 
-    private const int TowerCost = 35;
     private static readonly Color PanelColor = new Color32(31, 40, 32, 255);
     private static readonly Color CardColor = new Color32(48, 60, 47, 255);
     private static readonly Color GoldColor = new Color32(237, 202, 113, 255);
@@ -56,7 +67,7 @@ public sealed class DefensePrototype : MonoBehaviour
     private void Start()
     {
         view = Camera.main;
-        if (view == null || board == null || fairy == null || slimeFrames == null || slimeFrames.Length == 0 ||
+        if (view == null || board == null || rango?.sprite == null || ritmo?.sprite == null || slime == null ||
             route == null || route.Length < 2 || waves == null || waves.Length == 0)
         {
             Debug.LogError("Faltan referencias del tablero, los personajes o las oleadas.", this);
@@ -206,7 +217,9 @@ public sealed class DefensePrototype : MonoBehaviour
 
         GameObject item = bat != null ? bat.gameObject : DrawMarker("Slime", route[0], Vector2.one, Color.white, 4);
         RouteEnemy enemy = item.AddComponent<RouteEnemy>();
-        enemy.Initialize(route, wave.health, wave.speed, bat, slimeFrames);
+        if (bat == null)
+            item.GetComponent<SpriteRenderer>().sprite = slime;
+        enemy.Initialize(route, wave.health, wave.speed, bat);
         enemies.Add(enemy);
     }
 
@@ -256,7 +269,7 @@ public sealed class DefensePrototype : MonoBehaviour
             DefenseTower tower = towers.Find(item => item.Cell == cell);
             if (tower != null)
             {
-                gold += TowerCost / 2;
+                gold += GetTowerSettings(tower.Role).cost / 2;
                 RemoveTower(tower);
             }
             return;
@@ -267,12 +280,13 @@ public sealed class DefensePrototype : MonoBehaviour
 
     private void TryPlaceTower(Vector3 world, int role)
     {
-        if (gold < TowerCost || !board.TryGetBuildableCell(world, out Vector3Int cell) || !board.TryOccupyCell(cell))
+        TowerSettings settings = GetTowerSettings(role);
+        if (gold < settings.cost || !board.TryGetBuildableCell(world, out Vector3Int cell) || !board.TryOccupyCell(cell))
             return;
 
-        gold -= TowerCost;
+        gold -= settings.cost;
         GameObject item = DrawMarker("Hada " + Roles[role], board.GetCellCenter(cell), Vector2.one, Color.white, 3);
-        item.GetComponent<SpriteRenderer>().sprite = fairy;
+        item.GetComponent<SpriteRenderer>().sprite = settings.sprite;
         GameObject baseMarker = DrawMarker("Base del hada", item.transform.position + Vector3.down * 0.32f,
             new Vector2(0.52f, 0.09f), TowerColors[role], 3);
         baseMarker.transform.SetParent(item.transform, true);
@@ -280,12 +294,12 @@ public sealed class DefensePrototype : MonoBehaviour
             TowerColors[role], 6).GetComponent<SpriteRenderer>();
         shot.transform.SetParent(item.transform, true);
         DefenseTower defender = item.AddComponent<DefenseTower>();
-        bool longRange = role == (int)TowerRole.Rango;
-        defender.Initialize(cell, role, 12, longRange ? 3.25f : 1.9f, longRange ? 4 : 2,
-            longRange ? 0.95f : 0.4f, shot);
+        defender.Initialize(cell, role, settings.health, settings.range, settings.damage, settings.interval, shot);
         towers.Add(defender);
         defender.Health.Died += () => RemoveTower(defender);
     }
+
+    private TowerSettings GetTowerSettings(int role) => role == (int)TowerRole.Rango ? rango : ritmo;
 
     private void RemoveTower(DefenseTower tower)
     {
@@ -344,9 +358,11 @@ public sealed class DefensePrototype : MonoBehaviour
             GUILayout.Label("Clic en una piedra", smallLabel);
             if (Screen.height >= 320)
             {
+                TowerSettings settings = GetTowerSettings(selected);
+                GUILayout.Label($"Alcance {settings.range:0.##}", smallLabel);
                 int cost = levels[selected] * 6;
                 GUI.enabled = phase == Phase.Preparation && levels[selected] < MaximumLevel && renown >= cost;
-                if (GUILayout.Button(levels[selected] < MaximumLevel ? $"Mejorar · {cost}" : "Nivel máximo"))
+                if (GUILayout.Button(levels[selected] < MaximumLevel ? $"+1 daño · {cost}" : "Nivel máximo"))
                 {
                     renown -= cost;
                     levels[selected]++;
@@ -382,6 +398,8 @@ public sealed class DefensePrototype : MonoBehaviour
 
             float size = Mathf.Max(0, Mathf.Min(face.width - 10, face.height - 34));
             Rect art = new(face.center.x - size * 0.5f, face.y + 3, size, size);
+            TowerSettings settings = GetTowerSettings(role);
+            Sprite fairy = settings.sprite;
             Rect pixels = fairy.rect;
             Rect uv = new(pixels.x / fairy.texture.width, pixels.y / fairy.texture.height,
                 pixels.width / fairy.texture.width, pixels.height / fairy.texture.height);
@@ -389,8 +407,8 @@ public sealed class DefensePrototype : MonoBehaviour
 
             GUI.Label(new Rect(face.x, face.yMax - 30, face.width, 16), Roles[role], smallLabel);
             Color previousColor = GUI.contentColor;
-            GUI.contentColor = gold >= TowerCost ? GoldColor : new Color32(226, 147, 135, 255);
-            GUI.Label(new Rect(face.x, face.yMax - 16, face.width, 15), $"{TowerCost} oro", smallLabel);
+            GUI.contentColor = gold >= settings.cost ? GoldColor : new Color32(226, 147, 135, 255);
+            GUI.Label(new Rect(face.x, face.yMax - 16, face.width, 15), $"{settings.cost} oro", smallLabel);
             GUI.contentColor = previousColor;
         }
 
