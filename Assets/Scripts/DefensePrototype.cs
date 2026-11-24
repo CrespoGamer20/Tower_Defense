@@ -369,7 +369,7 @@ public sealed class DefensePrototype : MonoBehaviour
                     SaveProgress();
                 }
                 GUI.enabled = true;
-                GUILayout.Label($"Renombre {renown}", smallLabel);
+                GUILayout.Label($"Puntos de muerte {renown}", smallLabel);
                 if (Screen.height >= 400 && phase == Phase.Preparation)
                     GUILayout.Label("Clic der. para vender", smallLabel);
             }
