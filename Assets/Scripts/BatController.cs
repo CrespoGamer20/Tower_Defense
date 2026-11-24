@@ -7,6 +7,7 @@ public class BatController : MonoBehaviour
     [SerializeField] private LayerMask layers;
     [SerializeField] private Collider2D _target;
     [SerializeField] private float attackDistance = 0.5f;
+    [SerializeField, Min(0.1f)] private float routeAttackDistance = 1.4f;
     [SerializeField] private float _flySpeed = 1f;
     [SerializeField] private Animator animator;
 
@@ -26,7 +27,7 @@ public class BatController : MonoBehaviour
     {
         _target = candidate;
         bool inRange = candidate != null &&
-            Vector2.Distance(transform.position, candidate.transform.position) <= attackDistance;
+            IsWithinAttackDistance(candidate.transform.position, followsRoute ? routeAttackDistance : attackDistance);
 
         if (animator != null)
         {
@@ -39,10 +40,17 @@ public class BatController : MonoBehaviour
 
         if (inRange)
             damage.TryAttack(candidate.GetComponentInParent<HealthController>());
-        else
+        else if (!followsRoute)
             FlyTowards(candidate.transform.position, FlySpeed);
 
         return true;
+    }
+
+    public bool CanAttackFromRoute(Vector2 position) => IsWithinAttackDistance(position, routeAttackDistance);
+
+    private bool IsWithinAttackDistance(Vector2 position, float distance)
+    {
+        return ((Vector2)transform.position - position).sqrMagnitude <= distance * distance;
     }
 
     public bool CanDetect(Vector2 position)

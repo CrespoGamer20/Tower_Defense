@@ -21,7 +21,7 @@ public sealed class DefensePrototype : MonoBehaviour
         public Sprite sprite;
         [Min(1)] public int cost = 35;
         [Min(1)] public int health = 12;
-        [Min(0.1f)] public float range;
+        [InspectorName("Alcance de ataque"), Min(0.1f)] public float range;
         [Min(1)] public int damage;
         [Min(0.05f)] public float interval;
     }
@@ -31,16 +31,28 @@ public sealed class DefensePrototype : MonoBehaviour
 
     [SerializeField] private BatController batPrefab;
     [SerializeField] private GridManager board;
+    [Header("Hadas")]
     [SerializeField] private TowerSettings rango = new() { range = 3.6f, damage = 5, interval = 1.05f };
     [SerializeField] private TowerSettings ritmo = new() { range = 1.55f, damage = 2, interval = 0.32f };
     [SerializeField] private Sprite slime;
     [SerializeField] private string nextScene;
     [SerializeField] private int startingGold = 105;
+    [Header("Tablero")]
+    [Tooltip("Puntos del camino en coordenadas del mundo, desde la entrada hasta la salida.")]
     [SerializeField] private Vector3[] route;
+    [SerializeField, Min(1)] private float boardHalfWidth = 7.75f;
+    [SerializeField, Min(1)] private float boardHalfHeight = 4.15f;
+    [SerializeField, Range(0.25f, 0.95f)] private float buildPadSize = 0.62f;
+    [SerializeField] private Color buildPadColor = new Color32(175, 164, 130, 255);
     [SerializeField] private Wave[] waves;
 
-    private static readonly Color PanelColor = new Color32(31, 40, 32, 255);
-    private static readonly Color CardColor = new Color32(48, 60, 47, 255);
+    [Header("Panel de torres")]
+    [SerializeField, Range(0.15f, 0.44f)] private float sidebarShare = 0.22f;
+    [SerializeField, Min(146)] private float sidebarMaxWidth = 224;
+    [SerializeField, Range(60, 150)] private float towerCardMaxHeight = 108;
+    [SerializeField, Range(24, 60)] private float waveButtonHeight = 34;
+    [SerializeField] private Color panelColor = new Color32(31, 40, 32, 255);
+    [SerializeField] private Color cardColor = new Color32(48, 60, 47, 255);
     private static readonly Color GoldColor = new Color32(237, 202, 113, 255);
     private const int MaximumLevel = 5;
     private const string SavePrefix = "TowerDefense.Prototype.";
@@ -61,6 +73,7 @@ public sealed class DefensePrototype : MonoBehaviour
     private int selected;
     private float spawnTimer;
     private Vector2Int screenSize;
+    private float fittedSidebarWidth;
     private GUIStyle centeredLabel;
     private GUIStyle smallLabel;
 
@@ -83,8 +96,8 @@ public sealed class DefensePrototype : MonoBehaviour
         foreach (Vector3Int cell in board.GetBuildableCells())
         {
             Vector3 center = board.GetCellCenter(cell);
-            DrawMarker("Borde de piedra", center, new Vector2(0.62f, 0.62f), new Color32(67, 62, 46, 255), 1);
-            DrawMarker("Base de piedra", center, new Vector2(0.51f, 0.51f), new Color32(175, 164, 130, 255), 2);
+            DrawMarker("Borde de piedra", center, Vector2.one * buildPadSize, new Color32(67, 62, 46, 255), 1);
+            DrawMarker("Base de piedra", center, Vector2.one * (buildPadSize * 0.82f), buildPadColor, 2);
         }
 
         ResetRun();
@@ -131,19 +144,23 @@ public sealed class DefensePrototype : MonoBehaviour
         phase = Phase.Wave;
     }
 
-    private static float SidebarWidth => Mathf.Min(Screen.width * 0.44f, Mathf.Clamp(Screen.width * 0.22f, 146, 224));
+    private float SidebarWidth => Mathf.Min(Screen.width * 0.44f, Mathf.Clamp(Screen.width * sidebarShare, 146, sidebarMaxWidth));
 
     private void FitBoardToScreen()
     {
         Vector2Int currentSize = new(Screen.width, Screen.height);
-        if (screenSize == currentSize)
-            return;
-
-        screenSize = currentSize;
-        float boardWidth = Screen.width - SidebarWidth;
-        view.rect = new Rect(0, 0, boardWidth / Screen.width, 1);
-        view.aspect = boardWidth / Screen.height;
-        view.orthographicSize = Mathf.Max(4.15f, 7.75f / view.aspect);
+        float sidebarWidth = SidebarWidth;
+        float boardWidth = Screen.width - sidebarWidth;
+        if (screenSize != currentSize || fittedSidebarWidth != sidebarWidth)
+        {
+            screenSize = currentSize;
+            fittedSidebarWidth = sidebarWidth;
+            view.rect = new Rect(0, 0, boardWidth / Screen.width, 1);
+            view.aspect = boardWidth / Screen.height;
+        }
+        float size = Mathf.Max(boardHalfHeight, boardHalfWidth / view.aspect);
+        if (view.orthographicSize != size)
+            view.orthographicSize = size;
     }
 
     private void Update()
@@ -246,7 +263,7 @@ public sealed class DefensePrototype : MonoBehaviour
         foreach (DefenseTower tower in towers)
         {
             float candidateDistance = (tower.transform.position - enemy.transform.position).sqrMagnitude;
-            if (tower.Health.IsAlive && candidateDistance < distance && bat.CanDetect(tower.transform.position))
+            if (tower.Health.IsAlive && candidateDistance < distance && bat.CanAttackFromRoute(tower.transform.position))
             {
                 distance = candidateDistance;
                 nearest = tower;
@@ -326,8 +343,8 @@ public sealed class DefensePrototype : MonoBehaviour
 
         float sidebarWidth = SidebarWidth;
         Rect sidebar = new(Screen.width - sidebarWidth, 0, sidebarWidth, Screen.height);
-        Fill(sidebar, PanelColor);
-        Fill(new Rect(sidebar.x, 0, 1, sidebar.height), CardColor);
+        Fill(sidebar, panelColor);
+        Fill(new Rect(sidebar.x, 0, 1, sidebar.height), cardColor);
 
         GUILayout.BeginArea(new Rect(sidebar.x + 10, 10, sidebar.width - 20, sidebar.height - 20));
         int waveNumber = Mathf.Min(waveIndex + 1, waves.Length);
@@ -344,7 +361,7 @@ public sealed class DefensePrototype : MonoBehaviour
         GUILayout.Label("Torres", centeredLabel);
         GUILayout.BeginHorizontal();
         float cardWidth = (sidebar.width - 26) * 0.5f;
-        float cardHeight = Mathf.Min(cardWidth + 20, 108, Screen.height * 0.30f);
+        float cardHeight = Mathf.Min(cardWidth + 20, towerCardMaxHeight, Screen.height * 0.30f);
         for (int role = 0; role < Roles.Length; role++)
         {
             Rect card = GUILayoutUtility.GetRect(cardWidth, cardHeight, GUILayout.Width(cardWidth));
@@ -392,9 +409,9 @@ public sealed class DefensePrototype : MonoBehaviour
     {
         if (Event.current.type == EventType.Repaint)
         {
-            Fill(card, selected == role ? TowerColors[role] : CardColor);
+            Fill(card, selected == role ? TowerColors[role] : cardColor);
             Rect face = new(card.x + 2, card.y + 2, card.width - 4, card.height - 4);
-            Fill(face, CardColor);
+            Fill(face, cardColor);
 
             float size = Mathf.Max(0, Mathf.Min(face.width - 10, face.height - 34));
             Rect art = new(face.center.x - size * 0.5f, face.y + 3, size, size);
@@ -421,21 +438,21 @@ public sealed class DefensePrototype : MonoBehaviour
         switch (phase)
         {
             case Phase.Preparation:
-                if (GUILayout.Button("Iniciar oleada", GUILayout.Height(34)))
+                if (GUILayout.Button("Iniciar oleada", GUILayout.Height(waveButtonHeight)))
                     StartWave();
                 break;
             case Phase.Wave:
-                GUILayout.Label("En curso", centeredLabel, GUILayout.Height(34));
+                GUILayout.Label("En curso", centeredLabel, GUILayout.Height(waveButtonHeight));
                 break;
             case Phase.Defeat:
                 GUILayout.Label("Base perdida", centeredLabel);
-                if (GUILayout.Button("Reintentar", GUILayout.Height(34)))
+                if (GUILayout.Button("Reintentar", GUILayout.Height(waveButtonHeight)))
                     ResetRun();
                 break;
             case Phase.Victory:
                 bool lastLevel = string.IsNullOrEmpty(nextScene);
                 GUILayout.Label(lastLevel ? "Campaña completada" : "Nivel superado", smallLabel);
-                if (GUILayout.Button(lastLevel ? "Repetir nivel" : "Siguiente nivel", GUILayout.Height(34)))
+                if (GUILayout.Button(lastLevel ? "Repetir nivel" : "Siguiente nivel", GUILayout.Height(waveButtonHeight)))
                 {
                     if (lastLevel)
                         ResetRun();
@@ -452,6 +469,20 @@ public sealed class DefensePrototype : MonoBehaviour
         GUI.color = color;
         GUI.DrawTexture(area, Texture2D.whiteTexture);
         GUI.color = previousColor;
+    }
+
+    private void OnDrawGizmosSelected()
+    {
+        if (route == null)
+            return;
+
+        Gizmos.color = Color.yellow;
+        for (int i = 0; i < route.Length; i++)
+        {
+            Gizmos.DrawWireSphere(route[i], 0.12f);
+            if (i > 0)
+                Gizmos.DrawLine(route[i - 1], route[i]);
+        }
     }
 
     private void OnDestroy()

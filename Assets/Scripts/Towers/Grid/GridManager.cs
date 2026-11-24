@@ -60,6 +60,16 @@ public class GridManager : MonoBehaviour
                 yield return cell;
     }
 
+    private void OnDrawGizmosSelected()
+    {
+        if (Application.isPlaying || gameGrid == null)
+            return;
+
+        Gizmos.color = new Color(0.92f, 0.83f, 0.57f);
+        foreach (Vector3Int cell in GetBuildableCells())
+            Gizmos.DrawWireCube(GetCellCenter(cell), Vector3.one * 0.62f);
+    }
+
     public Vector3Int WorldToCell(Vector3 worldPosition)
     {
         return gameGrid.WorldToCell(worldPosition);

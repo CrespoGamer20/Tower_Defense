@@ -8,15 +8,13 @@ public sealed class RouteEnemy : MonoBehaviour
 
     private Vector3[] route;
     private int nextPoint;
-    private Vector3 routePosition;
     private float speed;
     private BatController bat;
 
     public void Initialize(Vector3[] points, int health, float movementSpeed, BatController attacker)
     {
         route = points;
-        routePosition = points[0];
-        transform.position = routePosition;
+        transform.position = points[0];
         nextPoint = 1;
         speed = movementSpeed;
         bat = attacker;
@@ -26,29 +24,18 @@ public sealed class RouteEnemy : MonoBehaviour
 
     public bool Advance(Collider2D target)
     {
+        Vector3 destination = route[nextPoint];
+        Vector3 previous = transform.position;
         if (bat != null)
         {
-            if (bat.TryEngage(target))
-                return false;
-
-            // Return to the same point on the route after attacking a tower.
-            if (transform.position != routePosition)
-            {
-                bat.FlyTowards(routePosition, speed);
-                return false;
-            }
-        }
-
-        Vector3 destination = route[nextPoint];
-        Vector3 previous = routePosition;
-        if (bat != null)
+            bat.TryEngage(target);
             bat.FlyTowards(destination, speed);
+        }
         else
             transform.position = Vector3.MoveTowards(previous, destination, speed * Time.deltaTime);
 
-        routePosition = transform.position;
-        Progress += Vector3.Distance(previous, routePosition);
-        if (routePosition == destination)
+        Progress += Vector3.Distance(previous, transform.position);
+        if (transform.position == destination)
             nextPoint++;
 
         return nextPoint == route.Length;
