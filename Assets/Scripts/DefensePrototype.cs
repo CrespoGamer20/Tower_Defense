@@ -12,7 +12,7 @@ public sealed class DefensePrototype : MonoBehaviour
         [Min(1)] public int health;
         [Min(0.1f)] public float interval;
         [Min(0.1f)] public float speed;
-        [Min(0)] public int batEvery;
+        public bool batBoss;
     }
 
     [Serializable]
@@ -36,14 +36,13 @@ public sealed class DefensePrototype : MonoBehaviour
     [SerializeField] private TowerSettings ritmo = new() { range = 1.55f, damage = 2, interval = 0.32f };
     [SerializeField] private Sprite slime;
     [SerializeField] private string nextScene;
+    [SerializeField] private bool tutorial;
     [SerializeField] private int startingGold = 105;
     [Header("Tablero")]
     [Tooltip("Puntos del camino en coordenadas del mundo, desde la entrada hasta la salida.")]
     [SerializeField] private Vector3[] route;
     [SerializeField, Min(1)] private float boardHalfWidth = 7.75f;
     [SerializeField, Min(1)] private float boardHalfHeight = 4.15f;
-    [SerializeField, Range(0.25f, 0.95f)] private float buildPadSize = 0.62f;
-    [SerializeField] private Color buildPadColor = new Color32(175, 164, 130, 255);
     [SerializeField] private Wave[] waves;
 
     [Header("Panel de torres")]
@@ -55,7 +54,6 @@ public sealed class DefensePrototype : MonoBehaviour
     [SerializeField] private Color cardColor = new Color32(48, 60, 47, 255);
     private static readonly Color GoldColor = new Color32(237, 202, 113, 255);
     private const int MaximumLevel = 5;
-    private const string SavePrefix = "TowerDefense.Prototype.";
     private static readonly string[] Roles = { "Rango", "Ritmo" };
     private static readonly Color[] TowerColors = { new(0.32f, 0.7f, 1f), new(1f, 0.68f, 0.3f) };
 
@@ -69,7 +67,7 @@ public sealed class DefensePrototype : MonoBehaviour
     private int spawned;
     private int gold;
     private int lives;
-    private int renown;
+    private int upgradePoints;
     private int selected;
     private float spawnTimer;
     private Vector2Int screenSize;
@@ -81,25 +79,14 @@ public sealed class DefensePrototype : MonoBehaviour
     {
         view = Camera.main;
         if (view == null || board == null || rango?.sprite == null || ritmo?.sprite == null || slime == null ||
-            route == null || route.Length < 2 || waves == null || waves.Length == 0)
+            route == null || route.Length < 2 || waves == null || waves.Length == 0 || (batPrefab == null && Array.Exists(waves, wave => wave.batBoss)))
         {
             Debug.LogError("Faltan referencias del tablero, los personajes o las oleadas.", this);
             enabled = false;
             return;
         }
 
-        renown = Mathf.Max(0, PlayerPrefs.GetInt(SavePrefix + "Renown"));
-        for (int i = 0; i < levels.Length; i++)
-            levels[i] = Mathf.Clamp(PlayerPrefs.GetInt(SavePrefix + "Level." + i, 1), 1, MaximumLevel);
-
         marker = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1);
-        foreach (Vector3Int cell in board.GetBuildableCells())
-        {
-            Vector3 center = board.GetCellCenter(cell);
-            DrawMarker("Borde de piedra", center, Vector2.one * buildPadSize, new Color32(67, 62, 46, 255), 1);
-            DrawMarker("Base de piedra", center, Vector2.one * (buildPadSize * 0.82f), buildPadColor, 2);
-        }
-
         ResetRun();
     }
 
@@ -132,11 +119,14 @@ public sealed class DefensePrototype : MonoBehaviour
         waveIndex = 0;
         lives = 12;
         gold = startingGold;
+        upgradePoints = 0;
+        for (int i = 0; i < levels.Length; i++)
+            levels[i] = 1;
     }
 
     private void StartWave()
     {
-        if (phase != Phase.Preparation)
+        if (phase != Phase.Preparation || (tutorial && towers.Count == 0))
             return;
 
         spawned = 0;
@@ -144,7 +134,10 @@ public sealed class DefensePrototype : MonoBehaviour
         phase = Phase.Wave;
     }
 
-    private float SidebarWidth => Mathf.Min(Screen.width * 0.44f, Mathf.Clamp(Screen.width * sidebarShare, 146, sidebarMaxWidth));
+    private float SidebarWidth => GetSidebarWidth(Screen.width);
+
+    private float GetSidebarWidth(float viewportWidth) =>
+        Mathf.Min(viewportWidth * 0.44f, Mathf.Clamp(viewportWidth * sidebarShare, 146, sidebarMaxWidth));
 
     private void FitBoardToScreen()
     {
@@ -171,7 +164,8 @@ public sealed class DefensePrototype : MonoBehaviour
 
         Wave wave = waves[waveIndex];
         spawnTimer -= Time.deltaTime;
-        if (spawned < wave.enemies && spawnTimer <= 0)
+        int enemyCount = wave.batBoss ? 1 : wave.enemies;
+        if (spawned < enemyCount && spawnTimer <= 0)
         {
             spawned++;
             SpawnEnemy(wave);
@@ -190,12 +184,11 @@ public sealed class DefensePrototype : MonoBehaviour
             if (!enemy.Health.IsAlive)
             {
                 gold += 7;
-                renown++;
-                SaveProgress();
+                upgradePoints++;
             }
             else if (enemy.Advance(FindTower(enemy)))
             {
-                lives--;
+                lives = wave.batBoss ? 0 : lives - 1;
             }
             else
                 continue;
@@ -209,12 +202,11 @@ public sealed class DefensePrototype : MonoBehaviour
             }
         }
 
-        if (spawned < wave.enemies || enemies.Count > 0)
+        if (spawned < enemyCount || enemies.Count > 0)
             return;
 
         gold += 22;
-        renown += 3;
-        SaveProgress();
+        upgradePoints += 3;
         waveIndex++;
         phase = waveIndex >= waves.Length ? Phase.Victory : Phase.Preparation;
     }
@@ -222,9 +214,11 @@ public sealed class DefensePrototype : MonoBehaviour
     private void SpawnEnemy(Wave wave)
     {
         BatController bat = null;
-        if (batPrefab != null && wave.batEvery > 0 && spawned % wave.batEvery == 0)
+        if (wave.batBoss)
         {
             bat = Instantiate(batPrefab, route[0], Quaternion.identity, transform);
+            bat.name = "Murciélago jefe";
+            bat.transform.localScale *= 1.8f;
             bat.UseRouteMovement();
             foreach (SpriteRenderer sprite in bat.GetComponentsInChildren<SpriteRenderer>())
                 sprite.sortingOrder += 4;
@@ -325,76 +319,14 @@ public sealed class DefensePrototype : MonoBehaviour
         Destroy(tower.gameObject);
     }
 
-    private void SaveProgress()
-    {
-        PlayerPrefs.SetInt(SavePrefix + "Renown", renown);
-        for (int i = 0; i < levels.Length; i++)
-            PlayerPrefs.SetInt(SavePrefix + "Level." + i, levels[i]);
-        PlayerPrefs.Save();
-    }
-
     private void OnGUI()
     {
         if (!enabled || board == null)
             return;
 
-        centeredLabel ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
-        smallLabel ??= new GUIStyle(centeredLabel) { fontSize = 11 };
-
         float sidebarWidth = SidebarWidth;
         Rect sidebar = new(Screen.width - sidebarWidth, 0, sidebarWidth, Screen.height);
-        Fill(sidebar, panelColor);
-        Fill(new Rect(sidebar.x, 0, 1, sidebar.height), cardColor);
-
-        GUILayout.BeginArea(new Rect(sidebar.x + 10, 10, sidebar.width - 20, sidebar.height - 20));
-        int waveNumber = Mathf.Min(waveIndex + 1, waves.Length);
-        GUILayout.BeginHorizontal();
-        GUILayout.Label($"Base {lives}", centeredLabel);
-        Color previousColor = GUI.contentColor;
-        GUI.contentColor = GoldColor;
-        GUILayout.Label($"Oro {gold}", centeredLabel);
-        GUI.contentColor = previousColor;
-        GUILayout.EndHorizontal();
-        GUILayout.Label($"Oleada {waveNumber}/{waves.Length}", centeredLabel);
-
-        GUILayout.Space(8);
-        GUILayout.Label("Torres", centeredLabel);
-        GUILayout.BeginHorizontal();
-        float cardWidth = (sidebar.width - 26) * 0.5f;
-        float cardHeight = Mathf.Min(cardWidth + 20, towerCardMaxHeight, Screen.height * 0.30f);
-        for (int role = 0; role < Roles.Length; role++)
-        {
-            Rect card = GUILayoutUtility.GetRect(cardWidth, cardHeight, GUILayout.Width(cardWidth));
-            DrawTowerCard(card, role);
-        }
-        GUILayout.EndHorizontal();
-
-        if (phase == Phase.Preparation || phase == Phase.Wave)
-        {
-            GUILayout.Space(6);
-            GUILayout.Label("Clic en una piedra", smallLabel);
-            if (Screen.height >= 320)
-            {
-                TowerSettings settings = GetTowerSettings(selected);
-                GUILayout.Label($"Alcance {settings.range:0.##}", smallLabel);
-                int cost = levels[selected] * 6;
-                GUI.enabled = phase == Phase.Preparation && levels[selected] < MaximumLevel && renown >= cost;
-                if (GUILayout.Button(levels[selected] < MaximumLevel ? $"+1 daño · {cost}" : "Nivel máximo"))
-                {
-                    renown -= cost;
-                    levels[selected]++;
-                    SaveProgress();
-                }
-                GUI.enabled = true;
-                GUILayout.Label($"Puntos de muerte {renown}", smallLabel);
-                if (Screen.height >= 400 && phase == Phase.Preparation)
-                    GUILayout.Label("Clic der. para vender", smallLabel);
-            }
-        }
-
-        GUILayout.FlexibleSpace();
-        DrawWaveAction();
-        GUILayout.EndArea();
+        DrawSidebar(sidebar, false);
 
         Event input = Event.current;
         if (input.type != EventType.MouseDown || sidebar.Contains(input.mousePosition) || input.button > 1)
@@ -405,11 +337,97 @@ public sealed class DefensePrototype : MonoBehaviour
         input.Use();
     }
 
-    private void DrawTowerCard(Rect card, int role)
+#if UNITY_EDITOR
+    public float SidebarPreviewWidth => GetSidebarWidth(1024);
+    public void DrawSidebarPreview(Rect area) => DrawSidebar(area, true);
+#endif
+
+    private void DrawSidebar(Rect sidebar, bool preview)
+    {
+        centeredLabel ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
+        smallLabel ??= new GUIStyle(centeredLabel) { fontSize = 11 };
+        Fill(sidebar, panelColor);
+        Fill(new Rect(sidebar.x, 0, 1, sidebar.height), cardColor);
+
+        GUILayout.BeginArea(new Rect(sidebar.x + 10, 10, sidebar.width - 20, sidebar.height - 20));
+        int waveCount = waves?.Length ?? 0;
+        int visibleGold = preview ? startingGold : gold;
+        int waveNumber = Mathf.Min(preview ? 1 : waveIndex + 1, waveCount);
+        bool bossWave = waveNumber > 0 && waves[waveNumber - 1].batBoss;
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"Base {(preview ? 12 : lives)}", centeredLabel);
+        Color previousColor = GUI.contentColor;
+        GUI.contentColor = GoldColor;
+        GUILayout.Label($"Oro {visibleGold}", centeredLabel);
+        GUI.contentColor = previousColor;
+        GUILayout.EndHorizontal();
+        GUILayout.Label(bossWave ? $"Jefe · {waveNumber}/{waveCount}" : $"Oleada {waveNumber}/{waveCount}", centeredLabel);
+        if (!preview && bossWave && phase == Phase.Wave && enemies.Count > 0)
+        {
+            HealthController bossHealth = enemies[0].Health;
+            GUILayout.Label($"Vida del jefe {bossHealth.Current}/{bossHealth.Maximum}", smallLabel);
+        }
+
+        GUILayout.Space(8);
+        GUILayout.Label("Torres", centeredLabel);
+        GUILayout.BeginHorizontal();
+        float cardWidth = (sidebar.width - 26) * 0.5f;
+        float cardHeight = Mathf.Min(cardWidth + 20, towerCardMaxHeight, sidebar.height * 0.30f);
+        for (int role = 0; role < Roles.Length; role++)
+        {
+            Rect card = GUILayoutUtility.GetRect(cardWidth, cardHeight, GUILayout.Width(cardWidth));
+            DrawTowerCard(card, role, preview, visibleGold);
+        }
+        GUILayout.EndHorizontal();
+
+        if (preview || phase == Phase.Preparation || phase == Phase.Wave)
+        {
+            GUILayout.Space(6);
+            string placementHint = "Clic en una piedra";
+            if (tutorial && (preview || phase == Phase.Preparation))
+                placementHint = towers.Count == 0 || preview ? "Elige un hada y una piedra" : "Ahora inicia la oleada";
+            GUILayout.Label(placementHint, smallLabel);
+            if (sidebar.height >= 320)
+            {
+                TowerSettings settings = GetTowerSettings(selected);
+                GUILayout.Label($"Alcance {settings.range:0.##}", smallLabel);
+                int cost = levels[selected] * 6;
+                GUI.enabled = !preview && phase == Phase.Preparation && levels[selected] < MaximumLevel && upgradePoints >= cost;
+                if (GUILayout.Button(levels[selected] < MaximumLevel ? $"+1 daño · {cost}" : "Nivel máximo"))
+                {
+                    upgradePoints -= cost;
+                    levels[selected]++;
+                }
+                GUI.enabled = true;
+                GUILayout.Label($"Puntos de mejora {(preview ? 0 : upgradePoints)}", smallLabel);
+                if (sidebar.height >= 400 && phase == Phase.Preparation)
+                    GUILayout.Label("Clic der. para vender", smallLabel);
+            }
+        }
+
+        GUILayout.FlexibleSpace();
+        if (preview)
+        {
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = false;
+            GUILayout.Button("Iniciar oleada", GUILayout.Height(waveButtonHeight));
+            GUILayout.Button("Menú");
+            GUI.enabled = wasEnabled;
+        }
+        else
+        {
+            DrawWaveAction();
+            if (GUILayout.Button("Menú"))
+                SceneManager.LoadScene("MenuTemporal");
+        }
+        GUILayout.EndArea();
+    }
+
+    private void DrawTowerCard(Rect card, int role, bool preview, int visibleGold)
     {
         if (Event.current.type == EventType.Repaint)
         {
-            Fill(card, selected == role ? TowerColors[role] : cardColor);
+            Fill(card, (preview ? 0 : selected) == role ? TowerColors[role] : cardColor);
             Rect face = new(card.x + 2, card.y + 2, card.width - 4, card.height - 4);
             Fill(face, cardColor);
 
@@ -417,19 +435,22 @@ public sealed class DefensePrototype : MonoBehaviour
             Rect art = new(face.center.x - size * 0.5f, face.y + 3, size, size);
             TowerSettings settings = GetTowerSettings(role);
             Sprite fairy = settings.sprite;
-            Rect pixels = fairy.rect;
-            Rect uv = new(pixels.x / fairy.texture.width, pixels.y / fairy.texture.height,
-                pixels.width / fairy.texture.width, pixels.height / fairy.texture.height);
-            GUI.DrawTextureWithTexCoords(art, fairy.texture, uv);
+            if (fairy != null)
+            {
+                Rect pixels = fairy.rect;
+                Rect uv = new(pixels.x / fairy.texture.width, pixels.y / fairy.texture.height,
+                    pixels.width / fairy.texture.width, pixels.height / fairy.texture.height);
+                GUI.DrawTextureWithTexCoords(art, fairy.texture, uv);
+            }
 
             GUI.Label(new Rect(face.x, face.yMax - 30, face.width, 16), Roles[role], smallLabel);
             Color previousColor = GUI.contentColor;
-            GUI.contentColor = gold >= settings.cost ? GoldColor : new Color32(226, 147, 135, 255);
+            GUI.contentColor = visibleGold >= settings.cost ? GoldColor : new Color32(226, 147, 135, 255);
             GUI.Label(new Rect(face.x, face.yMax - 16, face.width, 15), $"{settings.cost} oro", smallLabel);
             GUI.contentColor = previousColor;
         }
 
-        if (GUI.Button(card, GUIContent.none, GUIStyle.none))
+        if (!preview && GUI.Button(card, GUIContent.none, GUIStyle.none))
             selected = role;
     }
 
@@ -438,8 +459,11 @@ public sealed class DefensePrototype : MonoBehaviour
         switch (phase)
         {
             case Phase.Preparation:
-                if (GUILayout.Button("Iniciar oleada", GUILayout.Height(waveButtonHeight)))
+                bool wasEnabled = GUI.enabled;
+                GUI.enabled = wasEnabled && (!tutorial || towers.Count > 0);
+                if (GUILayout.Button(waves[waveIndex].batBoss ? "Iniciar jefe" : "Iniciar oleada", GUILayout.Height(waveButtonHeight)))
                     StartWave();
+                GUI.enabled = wasEnabled;
                 break;
             case Phase.Wave:
                 GUILayout.Label("En curso", centeredLabel, GUILayout.Height(waveButtonHeight));
