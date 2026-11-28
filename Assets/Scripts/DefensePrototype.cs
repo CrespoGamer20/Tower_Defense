@@ -74,6 +74,8 @@ public sealed class DefensePrototype : MonoBehaviour
     private float fittedSidebarWidth;
     private GUIStyle centeredLabel;
     private GUIStyle smallLabel;
+    private GUIStyle towerNameStyle;
+    private GUIStyle towerDetailStyle;
 
     private void Start()
     {
@@ -346,6 +348,8 @@ public sealed class DefensePrototype : MonoBehaviour
     {
         centeredLabel ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
         smallLabel ??= new GUIStyle(centeredLabel) { fontSize = 11 };
+        towerNameStyle ??= new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold };
+        towerDetailStyle ??= new GUIStyle(GUI.skin.label) { fontSize = 11 };
         Fill(sidebar, panelColor);
         Fill(new Rect(sidebar.x, 0, 1, sidebar.height), cardColor);
 
@@ -369,16 +373,14 @@ public sealed class DefensePrototype : MonoBehaviour
         }
 
         GUILayout.Space(8);
-        GUILayout.Label("Torres", centeredLabel);
-        GUILayout.BeginHorizontal();
-        float cardWidth = (sidebar.width - 26) * 0.5f;
-        float cardHeight = Mathf.Min(cardWidth + 20, towerCardMaxHeight, sidebar.height * 0.30f);
+        GUILayout.Label("Hadas", towerNameStyle);
+        float rowHeight = Mathf.Min(towerCardMaxHeight, Mathf.Clamp(sidebar.height * 0.17f, 44, 72));
         for (int role = 0; role < Roles.Length; role++)
         {
-            Rect card = GUILayoutUtility.GetRect(cardWidth, cardHeight, GUILayout.Width(cardWidth));
-            DrawTowerCard(card, role, preview, visibleGold);
+            Rect row = GUILayoutUtility.GetRect(0, rowHeight, GUILayout.ExpandWidth(true));
+            DrawTowerCard(row, role, preview, visibleGold);
+            GUILayout.Space(4);
         }
-        GUILayout.EndHorizontal();
 
         if (preview || phase == Phase.Preparation || phase == Phase.Wave)
         {
@@ -411,47 +413,62 @@ public sealed class DefensePrototype : MonoBehaviour
             bool wasEnabled = GUI.enabled;
             GUI.enabled = false;
             GUILayout.Button("Iniciar oleada", GUILayout.Height(waveButtonHeight));
-            GUILayout.Button("Menú");
+            if (CampaignMenu.CanReturnToMenu)
+                GUILayout.Button("Menú");
             GUI.enabled = wasEnabled;
         }
         else
         {
             DrawWaveAction();
-            if (GUILayout.Button("Menú"))
-                SceneManager.LoadScene("MenuTemporal");
+            if (CampaignMenu.CanReturnToMenu && GUILayout.Button("Menú"))
+                CampaignMenu.ReturnToMenu();
         }
         GUILayout.EndArea();
     }
 
-    private void DrawTowerCard(Rect card, int role, bool preview, int visibleGold)
+    private void DrawTowerCard(Rect row, int role, bool preview, int visibleGold)
     {
-        if (Event.current.type == EventType.Repaint)
+        if (!preview && GUI.Button(row, GUIContent.none, GUIStyle.none))
+            selected = role;
+
+        if (Event.current.type != EventType.Repaint)
+            return;
+
+        TowerSettings settings = GetTowerSettings(role);
+        bool active = (preview ? 0 : selected) == role;
+        Color accent = TowerColors[role];
+        Fill(row, active ? Color.Lerp(cardColor, accent, 0.18f) : cardColor);
+        if (active)
+            Fill(new Rect(row.x, row.y, 3, row.height), accent);
+
+        float portraitSize = Mathf.Clamp(row.width * 0.29f, 30, row.height - 8);
+        Rect portrait = new(row.x + 7, row.center.y - portraitSize * 0.5f, portraitSize, portraitSize);
+        Fill(portrait, panelColor);
+        if (settings.sprite != null)
         {
-            Fill(card, (preview ? 0 : selected) == role ? TowerColors[role] : cardColor);
-            Rect face = new(card.x + 2, card.y + 2, card.width - 4, card.height - 4);
-            Fill(face, cardColor);
-
-            float size = Mathf.Max(0, Mathf.Min(face.width - 10, face.height - 34));
-            Rect art = new(face.center.x - size * 0.5f, face.y + 3, size, size);
-            TowerSettings settings = GetTowerSettings(role);
-            Sprite fairy = settings.sprite;
-            if (fairy != null)
-            {
-                Rect pixels = fairy.rect;
-                Rect uv = new(pixels.x / fairy.texture.width, pixels.y / fairy.texture.height,
-                    pixels.width / fairy.texture.width, pixels.height / fairy.texture.height);
-                GUI.DrawTextureWithTexCoords(art, fairy.texture, uv);
-            }
-
-            GUI.Label(new Rect(face.x, face.yMax - 30, face.width, 16), Roles[role], smallLabel);
-            Color previousColor = GUI.contentColor;
-            GUI.contentColor = visibleGold >= settings.cost ? GoldColor : new Color32(226, 147, 135, 255);
-            GUI.Label(new Rect(face.x, face.yMax - 16, face.width, 15), $"{settings.cost} oro", smallLabel);
-            GUI.contentColor = previousColor;
+            Sprite sprite = settings.sprite;
+            Rect pixels = sprite.rect;
+            Vector2 textureSize = new(sprite.texture.width, sprite.texture.height);
+            GUI.DrawTextureWithTexCoords(portrait, sprite.texture, new Rect(
+                pixels.x / textureSize.x, pixels.y / textureSize.y,
+                pixels.width / textureSize.x, pixels.height / textureSize.y));
         }
 
-        if (!preview && GUI.Button(card, GUIContent.none, GUIStyle.none))
-            selected = role;
+        float textLeft = portrait.xMax + 5;
+        float textWidth = row.xMax - textLeft - 3;
+        float top = row.center.y - (row.height >= 55 ? 24 : 16);
+        GUI.Label(new Rect(textLeft, top, textWidth, 18), Roles[role], towerNameStyle);
+        if (row.height >= 55)
+        {
+            string use = role == (int)TowerRole.Rango ? "De lejos" : "Ataque rápido";
+            GUI.Label(new Rect(textLeft, top + 16, textWidth, 16), use, towerDetailStyle);
+        }
+
+        Color previousColor = GUI.contentColor;
+        GUI.contentColor = visibleGold >= settings.cost ? GoldColor : new Color32(226, 147, 135, 255);
+        GUI.Label(new Rect(textLeft, row.center.y + (row.height >= 55 ? 8 : 1), textWidth, 16),
+            $"{settings.cost} oro", towerDetailStyle);
+        GUI.contentColor = previousColor;
     }
 
     private void DrawWaveAction()
