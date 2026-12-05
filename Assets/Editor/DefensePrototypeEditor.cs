@@ -10,18 +10,18 @@ public sealed class DefensePrototypeEditor : Editor
     {
         if (DrawDefaultInspector())
             SceneView.RepaintAll();
-        if (GUILayout.Button("Ver panel de hadas"))
-            FairyPanelPreview.Open((DefensePrototype)target);
+        if (GUILayout.Button("Ver panel de torres"))
+            TowerPanelPreview.Open((DefensePrototype)target);
     }
 }
 
-public sealed class FairyPanelPreview : EditorWindow
+public sealed class TowerPanelPreview : EditorWindow
 {
     [SerializeField] private DefensePrototype level;
 
     public static void Open(DefensePrototype source)
     {
-        FairyPanelPreview window = GetWindow<FairyPanelPreview>("Panel de hadas");
+        TowerPanelPreview window = GetWindow<TowerPanelPreview>("Panel de torres");
         window.level = source;
         window.minSize = new Vector2(180, 415);
         window.Repaint();
@@ -40,9 +40,9 @@ public sealed class FairyPanelPreview : EditorWindow
     }
 }
 
-[Overlay(typeof(SceneView), "tower-defense-fairy-panel", "Panel de hadas", defaultDisplay = true,
+[Overlay(typeof(SceneView), "tower-defense-fairy-panel", "Panel de torres", defaultDisplay = true,
     defaultWidth = 224, defaultHeight = 400, defaultDockZone = DockZone.RightColumn)]
-public sealed class FairyPanelOverlay : IMGUIOverlay, ITransientOverlay
+public sealed class TowerPanelOverlay : IMGUIOverlay, ITransientOverlay
 {
     private DefensePrototype level;
 

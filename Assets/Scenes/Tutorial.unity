@@ -2091,7 +2091,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1305173220
 Transform:
   m_ObjectHideFlags: 0
@@ -2293,24 +2293,34 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   batPrefab: {fileID: 5952258174609380412, guid: fed493e36ea55cb45b59e1e79a128061, type: 3}
   board: {fileID: 1000004}
-  rango:
-    sprite: {fileID: 5352286359449648278, guid: 3082fd8eb330c5936f0570d9bce4ac78, type: 3}
+  fairy:
     cost: 35
     health: 12
     range: 3.6
     damage: 5
     interval: 1.05
-  ritmo:
-    sprite: {fileID: 5352286359449648278, guid: 3082fd8eb330c5936f0570d9bce4ac78, type: 3}
+  elf:
     cost: 35
     health: 12
-    range: 1.55
-    damage: 2
-    interval: 0.32
-  slime: {fileID: 5352286359449648278, guid: d5f87d144783bc858210498d06eda26f, type: 3}
+    range: 2.9
+    damage: 3
+    interval: 1.15
+  snake:
+    cost: 45
+    health: 12
+    range: 2.75
+    damage: 5
+    interval: 1.35
+  slimeFrames:
+  - {fileID: 5352286359449648278, guid: d5f87d144783bc858210498d06eda26f, type: 3}
+  - {fileID: 6843129032921346866, guid: d5f87d144783bc858210498d06eda26f, type: 3}
+  - {fileID: -577472684307798074, guid: d5f87d144783bc858210498d06eda26f, type: 3}
+  - {fileID: -7030490577846672973, guid: d5f87d144783bc858210498d06eda26f, type: 3}
+  - {fileID: 7551582495221066229, guid: d5f87d144783bc858210498d06eda26f, type: 3}
+  - {fileID: 7052353571005762725, guid: d5f87d144783bc858210498d06eda26f, type: 3}
   nextScene: ClaroDelBosque
   tutorial: 1
-  startingGold: 70
+  startingGold: 115
   route:
   - {x: -7.5, y: 1.5, z: 0}
   - {x: -2.5, y: 1.5, z: 0}
@@ -2325,6 +2335,11 @@ MonoBehaviour:
     health: 6
     interval: 1.6
     speed: 1.1
+    batBoss: 0
+  - enemies: 8
+    health: 9
+    interval: 0.65
+    speed: 1.25
     batBoss: 0
   sidebarShare: 0.22
   sidebarMaxWidth: 224
