@@ -491,7 +491,7 @@ public sealed class DefensePrototype : MonoBehaviour
         int waveNumber = Mathf.Min(preview ? 1 : waveIndex + 1, waveCount);
         bool bossWave = waveNumber > 0 && waves[waveNumber - 1].batBoss;
         GUILayout.BeginHorizontal();
-        GUILayout.Label($"Base {(preview ? 12 : lives)}", centeredLabel);
+        GUILayout.Label($"Vida de la base {(preview ? 12 : lives)}", centeredLabel);
         Color previousColor = GUI.contentColor;
         GUI.contentColor = GoldColor;
         GUILayout.Label($"Oro {visibleGold}", centeredLabel);
